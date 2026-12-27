@@ -216,7 +216,19 @@ app.use((err, _req, res, next) => {
 
 const port = process.env.PORT || 4100;
 const host = process.env.HOST || '127.0.0.1';
-app.listen(port, host, () => console.log(`DevSwarm on http://${host}:${port}`));
+const address = `${host.includes(':') ? `[${host}]` : host}:${port}`;
+const server = app.listen(port, host);
+server.once('listening', () => console.log(`DevSwarm on http://${address}`));
+server.once('error', (error) => {
+  if (error.code === 'EADDRINUSE') {
+    console.error(`Cannot listen on ${address} (EADDRINUSE). Stop the process using it or choose a different PORT.`);
+  } else if (error.code === 'EACCES') {
+    console.error(`Cannot listen on ${address} (EACCES). Choose a PORT your account can bind to.`);
+  } else {
+    console.error(`Cannot listen on ${address}: ${error.message}`);
+  }
+  process.exitCode = 1;
+});
 
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => { stopAll(); process.exit(0); });
