@@ -21,6 +21,39 @@ async function unusedPort() {
   return port;
 }
 
+test('startup reports an occupied loopback port and exits', async (t) => {
+  const blocker = createServer();
+  const listening = once(blocker, 'listening');
+  blocker.listen(0, '127.0.0.1');
+  await listening;
+  t.after(() => new Promise((resolve) => blocker.close(resolve)));
+
+  const work = await mkdtemp(path.join(tmpdir(), 'devswarm-bind-'));
+  t.after(() => rm(work, { recursive: true, force: true }));
+
+  const { port } = blocker.address();
+  const child = spawn(process.execPath, [path.join(root, 'src/server.js')], {
+    cwd: work,
+    env: { PATH: process.env.PATH, PORT: String(port), NODE_ENV: 'test' },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk) => { stdout += chunk; });
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  const closed = once(child, 'close');
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await closed.catch(() => {});
+  });
+
+  const [code] = await once(child, 'close', { signal: AbortSignal.timeout(8000) });
+  assert.equal(code, 1, `Unexpected exit. stdout: ${stdout}\nstderr: ${stderr}`);
+  assert.ok(stderr.includes(`Cannot listen on 127.0.0.1:${port}`), stderr);
+  assert.match(stderr, /EADDRINUSE.*choose a different PORT/i);
+  assert.doesNotMatch(stdout, /DevSwarm on http/);
+});
+
 test('fresh checkout starts without secrets and serves read-only API and UI', { timeout: 15000 }, async (t) => {
   const work = await mkdtemp(path.join(tmpdir(), 'devswarm-test-'));
   await mkdir(path.join(work, 'ui'));
