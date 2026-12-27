@@ -51,6 +51,8 @@ app.post('/api/refine', async (req, res) => {
   }
 });
 
+app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
+
 app.get('/api/models', (_req, res) => res.json({ roles: ROLES, promoted }));
 
 app.get('/api/config', (_req, res) => res.json({
