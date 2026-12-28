@@ -157,7 +157,13 @@
   .span-bar .t { position:absolute; left:calc(100% + 7px); top:-1px; font-size:10px; color:var(--dim); white-space:nowrap; }
 
   /* hangar */
-  #hangar { grid-row:3; grid-column:1; display:flex; gap:10px; overflow-x:auto; overflow-y:hidden; padding:32px 14px 12px; align-items:stretch; }
+  #hangar { grid-row:3; grid-column:1; display:flex; flex-direction:column; min-width:0; padding:8px 14px 12px; }
+  .hangar-header { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin-bottom:6px; min-height:18px; }
+  .hangar-header .zone-title { position:static; }
+  #hangar-status { color:var(--dim); font-size:12px; }
+  #hangar-retry { background:var(--panel); border:1px solid var(--border); border-radius:8px; color:var(--text); padding:2px 8px; cursor:pointer; }
+  #hangar-retry[aria-disabled="true"] { opacity:.55; cursor:wait; }
+  #hangar-cards { display:flex; gap:10px; flex:1; min-height:0; overflow:auto; }
   .app-card {
     min-width:212px; max-width:212px; background:var(--panel); border:1px solid var(--border);
     border-radius:10px; padding:9px 12px; display:flex; flex-direction:column; gap:4px; font-size:11px;
@@ -283,8 +289,13 @@
     </div>
   </section>
 
-  <section id="hangar">
-    <div class="zone-title">Hangar</div>
+  <section id="hangar" aria-labelledby="hangar-title">
+    <div class="hangar-header">
+      <h2 class="zone-title" id="hangar-title" tabindex="-1">Hangar</h2>
+      <span id="hangar-status" role="status"></span>
+      <button id="hangar-retry" type="button" hidden>Retry history</button>
+    </div>
+    <div id="hangar-cards"></div>
   </section>
 
   <section id="rail">
@@ -506,17 +517,25 @@ function relabelSpan(role, model) {
 }
 
 // Hangar: every app the swarm has built, newest first.
+const hangarCards = document.getElementById('hangar-cards');
+const hangarStatus = document.getElementById('hangar-status');
+const hangarRetry = document.getElementById('hangar-retry');
+let hangarRequest = 0;
+
 async function loadHangar() {
   if (demoMode) return;
+  const request = ++hangarRequest;
+  hangarStatus.textContent = hangarCards.childElementCount
+    ? 'Refreshing generation history...' : 'Loading generation history...';
+  hangarRetry.setAttribute('aria-disabled', 'true');
+  let cards;
   try {
-    const { apps } = await (await fetch('/api/generations')).json();
-    const hangar = document.getElementById('hangar');
-    hangar.querySelectorAll('.app-card, .empty').forEach((el) => el.remove());
-    if (!apps.length) {
-      hangar.insertAdjacentHTML('beforeend', '<div class="empty">nothing built yet</div>');
-      return;
-    }
-    for (const a of apps) {
+    const response = await fetch('/api/generations');
+    if (!response.ok) throw new Error('Generation history request failed');
+    const { apps } = await response.json();
+    if (!Array.isArray(apps)) throw new Error('Invalid generation history');
+    if (request !== hangarRequest) return;
+    cards = apps.map((a) => {
       const v = a.verdict ?? 'none';
       const card = document.createElement('div');
       card.className = 'app-card';
@@ -542,13 +561,31 @@ async function loadHangar() {
         ev.preventDefault();
         showPlan(a.id);
       });
-      hangar.appendChild(card);
-    }
-    window.fx?.animate('#hangar .app-card', {
+      return card;
+    });
+  } catch {
+    if (request !== hangarRequest) return;
+    hangarStatus.textContent = hangarCards.childElementCount
+      ? 'Could not refresh history. Showing previous apps.' : 'Could not load generation history.';
+    hangarRetry.removeAttribute('aria-disabled');
+    hangarRetry.hidden = false;
+    return;
+  }
+
+  hangarCards.replaceChildren(...cards);
+  hangarStatus.textContent = cards.length ? '' : 'No apps built yet.';
+  if (document.activeElement === hangarRetry) document.getElementById('hangar-title').focus();
+  hangarRetry.hidden = true;
+  if (cards.length) {
+    window.fx?.animate('#hangar-cards .app-card', {
       opacity: [0, 1], translateY: [10, 0], delay: window.fx.stagger(50), duration: 400, ease: 'outCubic'
     });
-  } catch { /* hangar is decorative when the API is down */ }
+  }
 }
+
+hangarRetry.addEventListener('click', () => {
+  if (hangarRetry.getAttribute('aria-disabled') !== 'true') return loadHangar();
+});
 loadHangar();
 
 // The locked contract, rendered. The per-field rules strings are the reason two
@@ -719,7 +756,7 @@ if (demoMode) {
   document.getElementById('dispatch').disabled = true;
   document.getElementById('doctor-btn').disabled = true;
   document.getElementById('doctor-btn').textContent = 'Unavailable in synthetic replay';
-  document.getElementById('hangar').insertAdjacentHTML('beforeend', '<div class="empty">Synthetic replay does not create or load apps.</div>');
+  hangarStatus.textContent = 'Synthetic replay does not create or load apps.';
   document.getElementById('river-empty').textContent = 'Choose Replay success or Replay failure to explore the trace river.';
   document.getElementById('status').setAttribute('aria-live', 'polite');
   setStatus('demo ready');
