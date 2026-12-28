@@ -570,8 +570,11 @@ async function showPlan(id) {
           <td class="mono">${esc(f.name)}</td><td class="mono dim">${esc(f.type)}</td><td>${esc(f.rules || '')}</td>
         </tr>`).join('')}
       </table>`).join('');
-    const api = (p.api || []).map((r) => `<li class="mono">
-      <b>${esc(r.method || '')}</b> ${esc(r.path || '')}${r.purpose ? ` <span class="dim">${esc(r.purpose)}</span>` : ''}</li>`).join('');
+    const api = (p.api || []).map((r) => {
+      const description = r.description || r.purpose;
+      return `<li class="mono">
+      <b>${esc(r.method || '')}</b> ${esc(r.path || '')}${description ? ` <span class="dim">${esc(description)}</span>` : ''}</li>`;
+    }).join('');
     const chips = (list) => (list || []).map((x) => `<span class="plan-chip">${esc(typeof x === 'string' ? x : x.name || '')}</span>`).join('');
     body.innerHTML = `
       <p class="plan-summary">${esc(p.summary || '')}</p>
