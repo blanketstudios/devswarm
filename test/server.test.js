@@ -93,6 +93,12 @@ test('fresh checkout starts without secrets and serves read-only API and UI', { 
   assert.ok(ready, `Server did not start: ${logs}`);
   assert.match(logs, new RegExp(`DevSwarm on http://127\\.0\\.0\\.1:${port}`));
 
+  await t.test('health check works without credentials', async () => {
+    const response = await fetch(`${base}/api/health`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { status: 'ok' });
+  });
+
   const models = await (await fetch(`${base}/api/models`)).json();
   assert.deepEqual(Object.keys(models.roles).sort(), ['backend', 'critic', 'doctor', 'frontend', 'planner']);
   assert.deepEqual(models.promoted, {});
