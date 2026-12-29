@@ -25,6 +25,11 @@ curl http://127.0.0.1:4100/api/apps
 | GET | `/api/events` | Process-wide SSE JSON events and periodic heartbeat comments |
 | GET | `/api/stats` | Trace-derived statistics; needs ClickHouse access, returns 503 if unavailable |
 
+Generation history omits individual artifact folders whose metadata and folder
+timestamps cannot be read. A missing or malformed review does not hide an
+otherwise readable folder; review fields are unknown until a valid review is
+available. Other entries remain sorted newest first.
+
 Use `/api/health` as a liveness probe for local scripts.
 It does not check provider readiness, start previews, or query SigNoz.
 

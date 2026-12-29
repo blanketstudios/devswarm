@@ -71,7 +71,7 @@ app.get('/api/generations', async (_req, res) => {
     // generated/ is gitignored, so a fresh clone has none until the first build.
     const entries = await readdir(path.resolve('generated'), { withFileTypes: true })
       .catch((err) => { if (err.code === 'ENOENT') return []; throw err; });
-    const apps = await Promise.all(entries.filter((d) => d.isDirectory()).map(async (d) => {
+    const results = await Promise.allSettled(entries.filter((d) => d.isDirectory()).map(async (d) => {
       const dir = path.resolve('generated', d.name);
       // Ordered by when the swarm last wrote to the app, not by the directory
       // mtime: opening a folder in Finder drops a .DS_Store in it and would
@@ -81,7 +81,7 @@ app.get('/api/generations', async (_req, res) => {
         .catch(() => stat(dir).then((s) => s.mtimeMs));
       let review = null;
       try { review = JSON.parse(await readFile(path.join(dir, 'review.json'), 'utf8')); } catch { /* older scaffold */ }
-      const refinements = review?.refinements ?? [];
+      const refinements = Array.isArray(review?.refinements) ? review.refinements : [];
       const last = refinements.length ? refinements[refinements.length - 1] : null;
       // Refinement needs the persisted contract; apps built before plan.json cannot.
       const refinable = await stat(path.join(dir, 'plan.json')).then(() => true).catch(() => false);
@@ -89,13 +89,17 @@ app.get('/api/generations', async (_req, res) => {
         id: d.name,
         at: Math.round(stamp),
         verdict: last?.verdict ?? review?.verdict ?? null,
-        catches: review?.catches?.length ?? null,
+        catches: Array.isArray(review?.catches) ? review.catches.length : null,
         regenerations: review?.regenerations ?? null,
         refinements: refinements.length,
         refinable,
         last_change: last?.change_summary ?? null
       };
     }));
+    // A folder can disappear or become unreadable after readdir. Keep every
+    // usable neighbor and omit failed entries without exposing filesystem paths.
+    const apps = results.filter((result) => result.status === 'fulfilled')
+      .map((result) => result.value);
     apps.sort((a, b) => b.at - a.at);
     const live = new Set(runningApps().map((a) => a.id));
     res.json({ apps: apps.map((a) => ({ ...a, running: live.has(a.id) })) });
