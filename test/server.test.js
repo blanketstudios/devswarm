@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { mkdtemp, mkdir, copyFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, copyFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -133,4 +133,76 @@ test('fresh checkout starts without secrets and serves read-only API and UI', { 
     assert.equal(res.status, 413);
     assert.deepEqual(await res.json(), { error: 'request body too large' });
   });
+});
+
+test('generation history survives a disappearing artifact folder', { timeout: 15000 }, async (t) => {
+  const work = await mkdtemp(path.join(tmpdir(), 'devswarm-history-'));
+  t.after(() => rm(work, { recursive: true, force: true }));
+  const generated = path.join(work, 'generated');
+  for (const id of ['healthy', 'legacy', 'corrupt', 'disappears', 'unreadable', 'invalid-shape']) {
+    await mkdir(path.join(generated, id), { recursive: true });
+  }
+  await writeFile(path.join(generated, 'healthy', 'review.json'),
+    JSON.stringify({ verdict: 'pass', catches: [], regenerations: 0 }));
+  await writeFile(path.join(generated, 'healthy', 'plan.json'), '{}');
+  await writeFile(path.join(generated, 'corrupt', 'review.json'), '{');
+  await writeFile(path.join(generated, 'invalid-shape', 'review.json'),
+    JSON.stringify({ refinements: {}, catches: 'not an array' }));
+  // Arrange the actual stat/readdir race deterministically, rather than relying
+  // on scheduling or permission bits (which behave differently as root).
+  const preload = path.join(work, 'disappear.mjs');
+  await writeFile(preload, `
+    import fs from 'node:fs/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    import path from 'node:path';
+    const original = fs.stat;
+    fs.stat = async (file, ...args) => {
+      if (String(file) === path.resolve('generated/disappears/review.json')) {
+        await fs.rm(path.dirname(file), { recursive: true, force: true });
+      }
+      if ([path.resolve('generated/unreadable'), path.resolve('generated/unreadable/review.json')].includes(String(file))) {
+        throw Object.assign(new Error('synthetic denied stat'), { code: 'EACCES' });
+      }
+      return original(file, ...args);
+    };
+    syncBuiltinESMExports();
+  `);
+  const port = await unusedPort();
+  const child = spawn(process.execPath, ['--import', preload, path.join(root, 'src/server.js')], {
+    cwd: work,
+    env: { PATH: process.env.PATH, PORT: String(port), NODE_ENV: 'test' },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  let logs = '';
+  child.stdout.on('data', (chunk) => { logs += chunk; });
+  child.stderr.on('data', (chunk) => { logs += chunk; });
+  const closed = once(child, 'close');
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await closed.catch(() => {});
+  });
+  const base = `http://127.0.0.1:${port}`;
+  let ready = false;
+  for (let attempt = 0; attempt < 80; attempt++) {
+    try {
+      const response = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(200) });
+      if (response.ok) { ready = true; break; }
+    } catch { /* wait for startup */ }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.ok(ready, logs);
+  const response = await fetch(`${base}/api/generations`);
+  assert.equal(response.status, 200, await response.clone().text());
+  const { apps } = await response.json();
+  assert.deepEqual(apps.map(({ id }) => id).sort(), ['corrupt', 'healthy', 'invalid-shape', 'legacy']);
+  assert.equal(apps.find(({ id }) => id === 'healthy').verdict, 'pass');
+  assert.equal(apps.find(({ id }) => id === 'healthy').refinable, true);
+  for (const id of ['legacy', 'corrupt', 'invalid-shape']) {
+    const app = apps.find((item) => item.id === id);
+    assert.equal(app.verdict, null);
+    assert.equal(app.refinable, false);
+    assert.equal(app.refinements, 0);
+    assert.equal(app.catches, null);
+  }
+  assert.ok(apps.every((app, index) => !index || apps[index - 1].at >= app.at));
 });
