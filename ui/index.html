@@ -45,11 +45,11 @@
   nav .wrap { display:flex; align-items:center; gap:28px; height:60px; }
   .wordmark { font-weight:700; letter-spacing:0.16em; font-size:14px; text-decoration:none; translate:none; }
   nav .links { display:flex; gap:22px; margin-left:auto; align-items:center; }
-  nav .links a { color:var(--dim); text-decoration:none; font-size:14px; transition:color 150ms ease-out; }
-  nav .links a:hover { color:var(--text); }
+  nav .links a:not(.btn) { color:var(--dim); text-decoration:none; font-size:14px; transition:color 150ms ease-out; }
+  nav .links a:not(.btn):hover { color:var(--text); }
   .btn {
     display:inline-flex; align-items:center; gap:8px; min-height:44px; padding:0 20px;
-    border-radius:8px; font:500 14px 'Geist'; text-decoration:none; cursor:pointer;
+    border-radius:8px; font:500 14px 'Geist',sans-serif; text-decoration:none; cursor:pointer;
     transition:background-color 150ms ease-out, color 150ms ease-out, border-color 150ms ease-out;
   }
   .btn-primary { background:var(--text); color:var(--bg); border:1px solid var(--text); }
@@ -175,6 +175,7 @@
       <p class="sub">DevSwarm turns one prompt into a working full-stack app using five specialist open-weight models. A critic reviews every line before you see it, every step is traced into SigNoz, and when a model degrades, a SigNoz alert wakes the swarm's own doctor to fix the routing.</p>
       <div class="ctas">
         <a class="btn btn-primary" href="/app">Open Mission Control</a>
+        <a class="btn btn-ghost" href="/app?demo=1">Try synthetic replay (no token)</a>
         <a class="btn btn-ghost" href="https://github.com/himanshu748/devswarm">View source on GitHub</a>
       </div>
 

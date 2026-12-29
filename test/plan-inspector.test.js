@@ -12,7 +12,7 @@ const inspector = html.slice(start, end);
 async function render(api) {
   const body = { innerHTML: '' };
   const elements = {
-    'plan-panel': { classList: { add() {} } },
+    'plan-panel': { showModal() {} },
     'plan-body': body,
     'plan-title': {}
   };
