@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
+import { createServer as createHttpServer } from 'node:http';
 import { mkdtemp, mkdir, copyFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -60,12 +61,30 @@ test('fresh checkout starts without secrets and serves read-only API and UI', { 
   for (const file of ['index.html', 'app.html']) {
     await copyFile(path.join(root, 'ui', file), path.join(work, 'ui', file));
   }
+  const queries = [];
+  const clickhouse = createHttpServer(async (req, res) => {
+    let sql = '';
+    for await (const chunk of req) sql += chunk;
+    queries.push(sql);
+    const row = {};
+    if (sql.includes('AS tokens')) Object.assign(row, { tokens: '1234', llm_calls: '6' });
+    if (sql.includes('AS models')) row.models = '4';
+    if (sql.includes('AS generations')) Object.assign(row, { generations: '2', catches: '1', regens: '0' });
+    res.end(JSON.stringify({ data: [row] }));
+  });
+  clickhouse.listen(0, '127.0.0.1');
+  await once(clickhouse, 'listening');
+  t.after(() => new Promise((resolve) => clickhouse.close(resolve)));
+
   const port = await unusedPort();
   // A clean allowlist prevents a developer's real tokens and telemetry endpoints
   // from entering a test process. The temp cwd cannot load their .env either.
   const child = spawn(process.execPath, [path.join(root, 'src/server.js')], {
     cwd: work,
-    env: { PATH: process.env.PATH, PORT: String(port), NODE_ENV: 'test' },
+    env: {
+      PATH: process.env.PATH, PORT: String(port), NODE_ENV: 'test',
+      CLICKHOUSE_HTTP_URL: `http://127.0.0.1:${clickhouse.address().port}`
+    },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   let logs = '';
@@ -97,6 +116,22 @@ test('fresh checkout starts without secrets and serves read-only API and UI', { 
     const response = await fetch(`${base}/api/health`);
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { status: 'ok' });
+  });
+
+  await t.test('stats uses one LLM query per refresh and caches the complete response', async () => {
+    const expected = {
+      tokens: 1234, llm_calls: 6, models: 4, generations: 2, catches: 1, regens: 0,
+      signoz_url: 'http://localhost:8080'
+    };
+    for (let i = 0; i < 2; i++) {
+      const response = await fetch(`${base}/api/stats`);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), expected);
+    }
+    assert.equal(queries.length, 2);
+    const llm = queries.find((sql) => sql.includes("name LIKE 'llm.%'"));
+    assert.match(llm, /count\(\) AS llm_calls/);
+    assert.ok(llm.includes("uniqExact(attributes_string['gen_ai.request.model']) AS models"));
   });
 
   const models = await (await fetch(`${base}/api/models`)).json();

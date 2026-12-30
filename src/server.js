@@ -129,15 +129,17 @@ app.get('/api/stats', async (_req, res) => {
   if (Date.now() - statsFailedAt < 10000) return res.status(503).json({ error: 'SigNoz unreachable (retrying shortly)' });
   try {
     const { ch } = await import('./agents/doctor.js');
-    const [tok, gen, models] = await Promise.all([
-      ch("SELECT sum(attributes_number['gen_ai.usage.input_tokens'] + attributes_number['gen_ai.usage.output_tokens']) AS tokens, count() AS llm_calls FROM signoz_traces.distributed_signoz_index_v3 WHERE serviceName='devswarm' AND name LIKE 'llm.%'"),
-      ch("SELECT count() AS generations, sum(attributes_number['devswarm.generation.critic_catches']) AS catches, sum(attributes_number['devswarm.generation.regenerations']) AS regens FROM signoz_traces.distributed_signoz_index_v3 WHERE serviceName='devswarm' AND name='generation'"),
-      ch("SELECT uniqExact(attributes_string['gen_ai.request.model']) AS models FROM signoz_traces.distributed_signoz_index_v3 WHERE serviceName='devswarm' AND name LIKE 'llm.%'")
+    const [llm, gen] = await Promise.all([
+      ch(`SELECT sum(attributes_number['gen_ai.usage.input_tokens'] + attributes_number['gen_ai.usage.output_tokens']) AS tokens,
+                 count() AS llm_calls, uniqExact(attributes_string['gen_ai.request.model']) AS models
+          FROM signoz_traces.distributed_signoz_index_v3
+          WHERE serviceName='devswarm' AND name LIKE 'llm.%'`),
+      ch("SELECT count() AS generations, sum(attributes_number['devswarm.generation.critic_catches']) AS catches, sum(attributes_number['devswarm.generation.regenerations']) AS regens FROM signoz_traces.distributed_signoz_index_v3 WHERE serviceName='devswarm' AND name='generation'")
     ]);
     statsCache = { at: Date.now(), data: {
-      tokens: Number(tok[0]?.tokens ?? 0), llm_calls: Number(tok[0]?.llm_calls ?? 0),
+      tokens: Number(llm[0]?.tokens ?? 0), llm_calls: Number(llm[0]?.llm_calls ?? 0),
       generations: Number(gen[0]?.generations ?? 0), catches: Number(gen[0]?.catches ?? 0),
-      regens: Number(gen[0]?.regens ?? 0), models: Number(models[0]?.models ?? 0),
+      regens: Number(gen[0]?.regens ?? 0), models: Number(llm[0]?.models ?? 0),
       signoz_url: process.env.SIGNOZ_URL || 'http://localhost:8080'
     }};
     res.json(statsCache.data);
