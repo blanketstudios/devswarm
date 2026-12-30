@@ -20,7 +20,19 @@ test('keeps a valid viewport with other layout directives and removes duplicates
 test('replaces an invalid viewport and leaves unrelated metadata intact', () => {
   const other = '<meta name="description" content="Example viewport settings">';
   const bad = `<meta content='width=480' name="VIEWPORT">`;
-  assert.equal(normalizeViewport('<head>' + other + bad + '</head>'), '<head>' + other + viewport + '</head>');
+  const fixed = `<meta content='width=device-width, initial-scale=1' name="VIEWPORT">`;
+  assert.equal(normalizeViewport('<head>' + other + bad + '</head>'), '<head>' + other + fixed + '</head>');
+});
+
+test('normalizes conflicting width and scale directives without changing other metadata', () => {
+  const meta = `<meta name="viewport" content="width=device-width, WIDTH=980; initial-scale=1.0, INITIAL-SCALE=2, viewport-fit=cover" data-note="mobile">`;
+  const fixed = `<meta name="viewport" content="width=device-width, WIDTH=device-width; initial-scale=1.0, INITIAL-SCALE=1, viewport-fit=cover" data-note="mobile">`;
+  assert.equal(normalizeViewport('<head>' + meta + '</head>'), '<head>' + fixed + '</head>');
+});
+
+test('preserves matching directives in a single viewport tag', () => {
+  const meta = `<meta name="viewport" content="width=device-width, WIDTH=DEVICE-WIDTH; initial-scale=1, INITIAL-SCALE=1.00, viewport-fit=cover">`;
+  assert.equal(normalizeViewport('<head>' + meta + '</head>'), '<head>' + meta + '</head>');
 });
 
 test('leaves headless fragments alone and ignores markup in comments and raw text', () => {

@@ -17,23 +17,41 @@ export function normalizeViewport(html) {
     if (name === 'head') headEnd ??= offset + tag.length;
     if (name !== 'meta') return tag;
 
-    const attributes = {};
-    for (const [, key, double, single, bare] of attrs.matchAll(ATTR)) {
-      const attribute = key.toLowerCase();
-      if (attribute === 'name' || attribute === 'content') {
-        attributes[attribute] ??= double ?? single ?? bare ?? '';
-      }
+    let viewportName;
+    let content;
+    for (const match of attrs.matchAll(ATTR)) {
+      const [, key, double, single, bare] = match;
+      if (key.toLowerCase() === 'name') viewportName ??= double ?? single ?? bare ?? '';
+      if (key.toLowerCase() === 'content') content ??= match;
     }
-    if (attributes.name?.trim().toLowerCase() !== 'viewport') return tag;
+    if (viewportName?.trim().toLowerCase() !== 'viewport') return tag;
     if (found) return '';
     found = true;
 
-    const directives = (attributes.content ?? '').split(/[,;]/);
-    const width = directives.find((part) => /^\s*width\s*=/i.test(part));
-    const scale = directives.find((part) => /^\s*initial-scale\s*=/i.test(part));
-    const fitsDevice = /^\s*width\s*=\s*device-width\s*$/i.test(width ?? '');
-    const startsAtOne = scale === undefined || /^\s*initial-scale\s*=\s*1(?:\.0+)?\s*$/i.test(scale);
-    return fitsDevice && startsAtOne ? tag : VIEWPORT;
+    const [, , double, single, bare] = content ?? [];
+    const value = double ?? single ?? bare ?? '';
+    let hasWidth = false;
+    let hasScale = false;
+    let fixed = value.replace(/(^|[,;])(\s*)(width|initial-scale)(\s*=\s*)([^,;]*?)(\s*)(?=[,;]|$)/gi,
+      (directive, separator, space, key, equals, setting, trailing) => {
+        const isWidth = key.toLowerCase() === 'width';
+        if (isWidth) hasWidth = true;
+        else hasScale = true;
+        const valid = isWidth ? /^device-width$/i.test(setting) : /^1(?:\.0+)?$/.test(setting);
+        const normalized = isWidth ? 'device-width' : '1';
+        return valid ? directive : separator + space + key + equals + normalized + trailing;
+      });
+    if (hasWidth && fixed === value) return tag;
+    if (!hasWidth) fixed = fixed.trim() ? 'width=device-width, ' + fixed : 'width=device-width';
+    if (!hasScale) fixed += ', initial-scale=1';
+
+    // Keep the original tag and other attributes when its content needs repair.
+    const attrsStart = tag.length - attrs.length - 1;
+    if (!content) return tag.slice(0, attrsStart) + ' content="' + fixed + '"' + tag.slice(attrsStart);
+    const start = attrsStart + content.index;
+    const prefix = content[0].match(/^[^\s=/>]+\s*=\s*/)?.[0] ?? content[1] + '=';
+    const quote = single === undefined ? '"' : "'";
+    return tag.slice(0, start) + prefix + quote + fixed + quote + tag.slice(start + content[0].length);
   });
 
   if (found || headEnd === null) return normalized;
