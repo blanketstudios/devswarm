@@ -13,7 +13,8 @@ function openHangar(fetch) {
   const cards = {
     children: [],
     get childElementCount() { return this.children.length; },
-    replaceChildren(...children) { this.children = children; }
+    querySelectorAll() { return [...this.children]; },
+    appendChild(card) { this.children.push(card); }
   };
   const attributes = new Map();
   const retry = {
@@ -23,13 +24,17 @@ function openHangar(fetch) {
     getAttribute(name) { return attributes.get(name); },
     removeAttribute(name) { attributes.delete(name); }
   };
-  const elements = { 'hangar-status': status, 'hangar-cards': cards, 'hangar-retry': retry };
+  const elements = { hangar: cards, 'hangar-status': status, 'hangar-retry': retry };
   const { initial, refresh } = runInNewContext(script, {
     demoMode: false, fetch, window: {}, SIGNOZ_URL: 'http://example.test',
     esc: String,
+    validSavedId: () => true,
     document: {
       getElementById: (id) => elements[id],
-      createElement: () => ({ querySelector: () => null })
+      createElement: () => ({
+        querySelector: () => null,
+        remove() { cards.children = cards.children.filter((card) => card !== this); }
+      })
     }
   });
   return { initial, refresh, status, cards, retry };
@@ -39,7 +44,7 @@ test('shows loading before intentionally empty history', async () => {
   const view = openHangar(async () => response([]));
   assert.match(view.status.textContent, /Loading/);
   await view.initial;
-  assert.match(view.status.textContent, /No apps built yet/);
+  assert.match(view.status.textContent, /Your first build will appear here/);
   assert.equal(view.cards.childElementCount, 0);
   assert.equal(view.retry.hidden, true);
 });
@@ -55,7 +60,7 @@ test('recovers from malformed JSON with a retry', async () => {
   assert.equal(view.retry.hidden, false);
   await view.retry.activate();
   assert.equal(view.status.textContent, '');
-  assert.match(view.cards.children[0].innerHTML, /sample-app/);
+  assert.match(view.cards.children[0].innerHTML, /href="#saved\/sample-app"/);
   assert.equal(view.retry.hidden, true);
 });
 
