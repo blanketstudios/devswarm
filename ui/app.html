@@ -212,10 +212,11 @@
   #hangar,#river,#rail { border-top:1px solid var(--border); padding:24px 0 32px; }
   .zone-title { font:500 22px/1.3 var(--type); letter-spacing:-.04em; color:var(--text); }
   #hangar { grid-area:hangar; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(245px,1fr); grid-template-rows:auto auto; gap:12px; overflow-x:auto; }
-  #hangar .zone-title { grid-column:1; position:sticky; left:0; }
-  #hangar > :not(.zone-title) { grid-row:2; }
-  #hangar .empty { display:flex; align-items:center; gap:16px; }
-  #hangar .empty::before { content:''; width:36px; height:24px; border:1px solid #696d61; border-radius:4px; transform:skew(-8deg); flex:none; box-shadow:0 -4px #252821; }
+  .hangar-heading { grid-column:1; grid-row:1; position:sticky; left:0; }
+  #hangar > .app-card { grid-row:2; }
+  #hangar-status:not(:empty) { margin:6px 0; font-size:14px; color:var(--dim); }
+  #hangar-retry { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--border-strong); border-radius:8px; padding:4px 10px; cursor:pointer; }
+  #hangar-retry[aria-disabled="true"] { opacity:.55; cursor:wait; }
   .app-card .links a:hover { text-decoration:underline; }
   .empty { font-size:14px; color:var(--dim); padding:12px 0; }
   #river { grid-area:river; overflow:auto; }
@@ -438,8 +439,12 @@
     <div class="empty" id="river-empty">Model calls will appear here as the run progresses.</div>
   </section>
 
-  <section id="hangar" tabindex="-1">
-    <h2 class="zone-title">Saved projects</h2>
+  <section id="hangar" tabindex="-1" aria-labelledby="hangar-title">
+    <div class="hangar-heading">
+      <h2 class="zone-title" id="hangar-title">Saved projects</h2>
+      <p id="hangar-status" role="status"></p>
+      <button id="hangar-retry" type="button" hidden>Retry history</button>
+    </div>
   </section>
 
   <section id="rail" tabindex="-1">
@@ -691,17 +696,26 @@ function relabelSpan(role, model) {
 }
 
 // Hangar: every app the swarm has built, newest first.
+const hangar = document.getElementById('hangar');
+const hangarStatus = document.getElementById('hangar-status');
+const hangarRetry = document.getElementById('hangar-retry');
+let hangarRequest = 0;
+
 async function loadHangar() {
   if (demoMode) return;
+  const request = ++hangarRequest;
+  const previousCards = hangar.querySelectorAll('.app-card');
+  hangarStatus.textContent = previousCards.length
+    ? 'Refreshing generation history...' : 'Loading generation history...';
+  hangarRetry.setAttribute('aria-disabled', 'true');
+  let cards;
   try {
-    const { apps } = await (await fetch('/api/generations')).json();
-    const hangar = document.getElementById('hangar');
-    hangar.querySelectorAll('.app-card, .empty').forEach((el) => el.remove());
-    if (!apps.length) {
-      hangar.insertAdjacentHTML('beforeend', '<div class="empty">Your first build will appear here. Reopen it to inspect the plan or request a change.</div>');
-      return;
-    }
-    for (const a of apps) {
+    const response = await fetch('/api/generations');
+    if (!response.ok) throw new Error('Generation history request failed');
+    const { apps } = await response.json();
+    if (!Array.isArray(apps)) throw new Error('Invalid generation history');
+    if (request !== hangarRequest) return;
+    cards = apps.map((a) => {
       const v = a.verdict ?? 'none';
       const card = document.createElement('div');
       card.className = 'app-card';
@@ -729,10 +743,27 @@ async function loadHangar() {
         ev.preventDefault();
         showPlan(a.id);
       });
-      hangar.appendChild(card);
-    }
-  } catch { /* hangar is decorative when the API is down */ }
+      return card;
+    });
+  } catch {
+    if (request !== hangarRequest) return;
+    hangarStatus.textContent = previousCards.length
+      ? 'Could not refresh history. Showing previous apps.' : 'Could not load generation history.';
+    hangarRetry.removeAttribute('aria-disabled');
+    hangarRetry.hidden = false;
+    return;
+  }
+
+  previousCards.forEach((card) => card.remove());
+  cards.forEach((card) => hangar.appendChild(card));
+  hangarStatus.textContent = cards.length ? '' : 'Your first build will appear here. Reopen it to inspect the plan or request a change.';
+  if (document.activeElement === hangarRetry) hangar.focus();
+  hangarRetry.hidden = true;
 }
+
+hangarRetry.addEventListener('click', () => {
+  if (hangarRetry.getAttribute('aria-disabled') !== 'true') return loadHangar();
+});
 loadHangar();
 
 // The locked contract, rendered. The per-field rules strings are the reason two
