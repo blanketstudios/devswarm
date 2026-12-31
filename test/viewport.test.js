@@ -35,6 +35,17 @@ test('preserves matching directives in a single viewport tag', () => {
   assert.equal(normalizeViewport('<head>' + meta + '</head>'), '<head>' + meta + '</head>');
 });
 
+test('normalizes a bare fixed width and preserves adjacent attributes', () => {
+  const html = '<head><meta name=viewport content=width=980 data-note=mobile></head>';
+  const fixed = '<head><meta name=viewport content="width=device-width, initial-scale=1" data-note=mobile></head>';
+  assert.equal(normalizeViewport(html), fixed);
+});
+
+test('keeps a bare device-width directive unchanged', () => {
+  const html = '<head><meta name=viewport content=width=device-width></head>';
+  assert.equal(normalizeViewport(html), html);
+});
+
 test('leaves headless fragments alone and ignores markup in comments and raw text', () => {
   const fragment = '<main>Example</main>';
   assert.equal(normalizeViewport(fragment), fragment);

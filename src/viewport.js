@@ -2,7 +2,8 @@ const VIEWPORT = '<meta name="viewport" content="width=device-width, initial-sca
 
 // Skip comments and raw-text elements before looking for real head and meta tags.
 const TAG = /<!--[\s\S]*?(?:-->|$)|<(script|style|title|textarea)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>[\s\S]*?(?:<\/\1\s*>|$)|<(\/?)([a-z][\w:-]*)(?=[\s/>])((?:[^"'<>]|"[^"]*"|'[^']*')*)>/gi;
-const ATTR = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?/g;
+// Browsers retain equals signs in unquoted values such as content=width=980.
+const ATTR = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+)))?/g;
 
 export function normalizeViewport(html) {
   let headEnd = null;
