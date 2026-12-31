@@ -768,7 +768,10 @@ loadHangar();
 
 // The locked contract, rendered. The per-field rules strings are the reason two
 // models agree, so they are the part worth reading, not the JSON around them.
+let planRequest = 0;
+
 async function showPlan(id) {
+  const request = ++planRequest;
   const panel = document.getElementById('plan-panel');
   const body = document.getElementById('plan-body');
   document.getElementById('plan-title').textContent = id;
@@ -776,6 +779,7 @@ async function showPlan(id) {
   panel.showModal();
   try {
     const p = await (await fetch(`/api/generations/${encodeURIComponent(id)}/plan`)).json();
+    if (request !== planRequest) return;
     if (p.error) throw new Error(p.error);
     const entities = (p.entities || []).map((e) => `
       <h4>${esc(e.name)}</h4>
@@ -798,9 +802,13 @@ async function showPlan(id) {
       ${api ? `<h4>API contract</h4><ul class="plan-api">${api}</ul>` : ''}
       ${entities}`;
   } catch (err) {
+    if (request !== planRequest) return;
     body.innerHTML = `<div class="empty">${esc(String(err.message || err))}</div>`;
   }
 }
+// Closing the dialog (button, backdrop or Escape) invalidates any plan
+// request still in flight, so it cannot repaint a newer selection.
+document.getElementById('plan-panel').addEventListener('close', () => { planRequest++; });
 document.addEventListener('click', (ev) => {
   if (ev.target.id === 'plan-panel' || ev.target.id === 'plan-close') document.getElementById('plan-panel').close();
 });
